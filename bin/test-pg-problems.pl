@@ -24,6 +24,8 @@ test-pg-problems.pl [options] file(s)
                            webwork-open-problem-library.
     -n|--num-seeds         If the specific seeds are not given, this is the number of seeds to 
                            randomly select for testing.  (Default: 5)
+    -z|--randomize         Randomize the seeds.  If testing information is given, this can be used to 
+                           override using those values. (default: false)
     -s|--seed              Set the seed to be run.  If separated by commas, this will run
                            the test for each given seed. This will override the -n flag.
 
@@ -85,7 +87,6 @@ BEGIN {
 use WeBWorK::PG;
 use WeBWorK::PG::Localize;
 use WeBWorK::PG::ProblemParser;
-use WeBWorK::PG::Critic qw(critiquePGFile);
 
 GetOptions(
 	'i|input-dir=s'   => \my $input_dir,
@@ -96,6 +97,7 @@ GetOptions(
 	'p|pg-root'       => \$pg_root,
 	's|seed=s'        => \my $seeds,
 	'n|num-seeds=i'   => \my $num_seeds,
+	'z|randomize'     => \my $randomize,
 	'v|verbose'       => \my $verbose,
 	'h|help'          => \my $show_help
 );
@@ -154,7 +156,7 @@ for my $filename (@pg_problems) {
 
 	my @test_runs = ();
 	# If testing is placed in the file, then test against each entry:
-	if ($pg_problem->{metadata}{testing}) {
+	if ($pg_problem->{metadata}{testing} && !$randomize && !@seeds) {
 		say "Using testing data defined within the problem." if $verbose;
 
 		my @all_answer_labels;
@@ -228,6 +230,7 @@ if ($output_file) {
 
 sub runSingleTest($pg_problem, $seed, $correct_answers = undef) {
 	$correct_answers = $pg_problem->extractAllCorrectAnswers($seed) unless defined($correct_answers);
+
 	if ($correct_answers->{deprecated}) {
 		return $correct_answers;
 	}

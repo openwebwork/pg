@@ -186,7 +186,7 @@ sub cleanProblemSource($self) {
 	$problem_source =~ s/#+\s*DESCRIPTION(.*?)#+\s*ENDDESCRIPTION\s*//si;
 
 	# Remove each of the standard tags:
-	$problem_source =~ s/^\s*#+\s*$_\(.*?\)//gsim
+	$problem_source =~ s/^\s*#+\s*$_\(.*?\)\s*$//gsim
 		for (qw(DBsubject DBchapter DBsection Date Institution Author MLT MLTleader
 			Level Language Static MO Status KEYWORDS));
 
@@ -262,6 +262,7 @@ sub extractAllCorrectAnswers ($self, $seed) {
 	for my $key (@answer_keys) {
 		my $correct_answers;
 		my $answer_type = $pg->{pgcore}{PG_ANSWERS_HASH}{$key}{ans_eval}{rh_ans}{type};
+		# print dumper $answer_type;
 
 		if ($answer_type =~ /^Value\s*\(([\w\-]+)\)/) {
 			$correct_answers =
@@ -289,12 +290,15 @@ sub extractCorrectAnswer($ans_name, $obj) {
 		return { $ans_name => $obj->{correct_ans} // $obj->{data}[0] };
 	} elsif (ref($obj) =~ /CheckboxList/) {
 		return { $ans_name => [ map { $_->string } @{ $obj->{data} } ] };
+	} elsif (ref($obj) =~ /MatchList/) {
+		return extractMatchListAnswer($obj);
 	} elsif (
 		grep { ref($obj) =~ /(?:^|::)*$_$/ }
 		qw(Real Complex Infinity Formula Fraction PopUp List Interval Union Set Point String
 		Percent GraphTool FixedPrecision NumberWithUnit NumberWithUnits FormulaWithUnits
 		LinearRelation ImplicitEquation ImplicitPlane FormulaUpToConstant Currency
-		DifferenceQuotient DraggableProof DraggableSubsets WordCompletion OneOf)
+		DifferenceQuotient DraggableProof DraggableSubsets WordCompletion OneOf
+		ParametricLine)
 		)
 	{
 		# Note: for most types of MathObjects, the string method will returns the
@@ -366,6 +370,17 @@ sub extractCorrectRadioMultiAnswer($ans_eval) {
 	}
 
 	return $correct_answers;
+}
+
+# A MatchList is a bit complicated.
+# the answer name is in $ans_eval->{ans_name}, but the first one is after "MaTcHlIsT_"
+# and then then are numbered.
+
+sub extractMatchListAnswer($obj) {
+	my @ans_names =
+		map { $_ == 0 ? (split(/_/, $obj->{ans_name}))[1] : "$obj->{ans_name}_0_$_"; } (0 .. ($obj->{ans_cols} - 1));
+	my @correct_ans = split(/\s*,\s*/, $obj->string);
+	return { map { $ans_names[$_] => $correct_ans[$_] } 0 .. $#ans_names };
 }
 
 =head2 checkDBmetadata 
