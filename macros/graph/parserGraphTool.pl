@@ -761,6 +761,8 @@ sub sign {
 my $customGraphObjects = '';
 my $customTools        = '';
 
+my $answerGraphCount = 0;
+
 sub addGraphObjects {
 	my ($self, @objects) = @_;
 
@@ -904,10 +906,19 @@ sub constructJSXGraphOptions {
 # JavaScript to display the graph tool.  If a hard copy is being generated, then PGtikz.pl is used
 # to generate a printable graph instead.  An attempt is made to make the printable graph look
 # as much as possible like the JavaScript graph.
-sub ans_rule {
-	my $self         = shift;
-	my $answer_value = $main::envir{inputs_ref}{ $self->ANS_NAME } // '';
-	my $ans_name     = main::RECORD_ANS_NAME($self->ANS_NAME, $answer_value);
+sub ans_rule                 { shift->GRAPH(0, '', @_) }
+sub named_ans_rule           { shift->GRAPH(0, @_) }
+sub named_ans_rule_extension { shift->GRAPH(1, @_) }
+
+sub GRAPH {
+	my ($self, $extend, $ans_name, $size, %options) = @_;
+
+	if   ($ans_name) { $self->{name} = $ans_name }
+	else             { $ans_name     = $self->ANS_NAME }
+
+	my $answer_value = $main::envir{inputs_ref}{$ans_name} // '';
+	main::RECORD_ANS_NAME($ans_name, $answer_value) unless $extend;
+	main::INSERT_RESPONSE($options{answer_group_name}, $ans_name, $answer_value) if $extend;
 
 	if ($main::displayMode =~ /^(TeX|PTX)$/ && $self->{showInStatic}) {
 		return $self->generateTeXGraph(showCorrect => 0)
@@ -1137,7 +1148,7 @@ sub generateHTMLAnswerGraph {
 	my $answerObjects   = $options{showCorrect} ? join(',', $self->value) : '';
 	$answerObjects = join(',', $options{objects}, $answerObjects || ()) if defined $options{objects};
 
-	my $ans_name = $self->ANS_NAME;
+	my $ans_name = $self->{name} // ('gtAnsGraph' . ++$answerGraphCount);
 	$self->constructJSXGraphOptions;
 
 	if ($options{width} || $options{height}) {
