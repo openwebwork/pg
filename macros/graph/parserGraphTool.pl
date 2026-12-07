@@ -1012,7 +1012,6 @@ sub cmp {
 	my $cmp = $self->SUPER::cmp(
 		feedback_options => sub {
 			my ($ansHash, $options, $problemContents) = @_;
-			$options->{wrapPreviewInTex} = 0;
 			$options->{showEntered}      = 0;
 			$options->{feedbackElements} = $problemContents->find('[id="' . $self->ANS_NAME . '_graphbox"]');
 			$options->{insertElement} =
@@ -1126,6 +1125,7 @@ sub cmp {
 	}
 
 	if ($main::displayMode ne 'TeX' && $main::displayMode ne 'PTX') {
+		$cmp->{rh_ans}{non_tex_preview}          = 1;
 		$cmp->{rh_ans}{correct_ans_latex_string} = $self->generateHTMLAnswerGraph(
 			idSuffix        => 'correct_ans_graphbox',
 			cssClass        => 'graphtool-answer-container',

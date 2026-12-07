@@ -136,16 +136,21 @@ sub single_cmp {
 		push(@correct,     $cmp->{rh_ans}{correct_ans});
 		push(@correct_tex, $cmp->{rh_ans}{correct_ans_latex_string} || $cmp->{rh_ans}{correct_value}->TeX);
 	}
+	$self->{non_tex_preview} = grep { $_->{rh_ans}{non_tex_preview} } @{ $self->{cmp} };
+	warn 'The tex_format option of a MultiAnswer is not used when the preview of an entry is not TeX.  '
+		. '(This warning is only shown to professors.)'
+		if $self->{non_tex_preview} && defined $self->{tex_format} && $main::envir{view_problem_debugging_info};
 	my $ans = new AnswerEvaluator;
 	$ans->ans_hash(
 		correct_ans =>
 			(defined($self->{format}) ? sprintf($self->{format}, @correct) : join($self->{separator}, @correct)),
 		correct_ans_latex_string => (
-			defined($self->{tex_format})
-			? sprintf($self->{tex_format}, @correct_tex)
-			: join($self->{tex_separator}, @correct_tex)
+			$self->{non_tex_preview}       ? $self->separate_previews(@correct_tex)
+			: defined($self->{tex_format}) ? sprintf($self->{tex_format}, @correct_tex)
+			:                                join($self->{tex_separator}, @correct_tex)
 		),
-		type => "MultiAnswer",
+		non_tex_preview => $self->{non_tex_preview},
+		type            => "MultiAnswer",
 		@_,
 	);
 	$ans->install_evaluator(sub { my $ans = shift; (shift)->single_check($ans) }, $self);
@@ -186,9 +191,9 @@ sub single_check {
 	foreach my $result (@{ $self->{ans} }) {
 		$i++;
 		$nonblank |= ($result->{student_ans} =~ m/\S/);
-		push(@latex,   '{' . check_string($result->{preview_latex_string}, '\_\_') . '}');
-		push(@text,    check_string($result->{preview_text_string}, '__'));
-		push(@student, check_string($result->{student_ans},         '__'));
+		push(@latex,   check_string($result->{preview_latex_string}, $result->{non_tex_preview} ? '__' : '\_\_'));
+		push(@text,    check_string($result->{preview_text_string},  '__'));
+		push(@student, check_string($result->{student_ans},          '__'));
 		if ($result->{ans_message}) {
 			push(
 				@errors,
@@ -221,16 +226,32 @@ sub single_check {
 	}
 	if ($nonblank) {
 		$ans->{preview_latex_string} =
-			(
-				defined($self->{tex_format})
-				? sprintf($self->{tex_format}, @latex)
-				: join($self->{tex_separator}, @latex));
+			$self->{non_tex_preview}       ? $self->separate_previews(@latex)
+			: defined($self->{tex_format}) ? sprintf($self->{tex_format}, map {"{$_}"} @latex)
+			:                                join($self->{tex_separator}, map {"{$_}"} @latex);
 		$ans->{preview_text_string} =
 			(defined($self->{format}) ? sprintf($self->{format}, @text) : join($self->{separator}, @text));
 		$ans->{student_ans} =
 			(defined($self->{format}) ? sprintf($self->{format}, @student) : join($self->{separator}, @student));
 	}
 	return $ans;
+}
+
+#
+#  When the preview of an entry is not TeX (a GraphTool graph, for example), the entries can not be
+#  combined into a single TeX expression.  Instead each entry is shown on its own line, with TeX
+#  entries wrapped in math delimiters and the others shown as they are.
+#
+sub separate_previews {
+	my ($self, @previews) = @_;
+	my $mathJax = $main::displayMode eq 'HTML_MathJax';
+	return join(
+		'',
+		map {
+			my $isTeX = !$self->{cmp}[$_]{rh_ans}{non_tex_preview};
+			main::tag('div', $mathJax && $isTeX ? "\\($previews[$_]\\)" : $previews[$_])
+		} 0 .. $#previews
+	);
 }
 
 #
@@ -574,7 +595,9 @@ is true. If undefined, the C<separator> parameter (below) is used to form the st
 =head2 tex_format
 
 An sprintf-style string used to format the students' answer previews when C<singleResult> mode is
-in effect. If undefined, the C<tex_separator> (below) is used to form the string. Default: undef.
+in effect. If undefined, the C<tex_separator> (below) is used to form the string. It is not used when
+the preview of an entry is not TeX (a C<GraphTool>, for example). Then each entry is shown on its own
+line. Default: undef.
 
 =head2 separator
 
