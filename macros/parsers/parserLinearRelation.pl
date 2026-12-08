@@ -18,8 +18,8 @@ Activate the context with:
 Use C<LinearRelation(formula)>, C<Formula(formula)>, or C<Compute(formula)> to
 to create a LinearRelation object using a string formula. Alternatively, use
 C<LinearRelation(vector,point,sign> where C<vector> is the normal vector and
-C<point> is a point on the plane. Either can be an array reference or a
-Vector or Point. And C<sign> is one of the (in)equality symbols. Or use
+C<point> is a point on the plane. Either can be an array reference or a Math
+Object Vector or Point. And C<sign> is one of the (in)equality symbols. Or use
 C<LinearRelation(vector,real,sign)> where C<real> is the dot product of any
 point in the plane with the normal vector.
 
@@ -66,7 +66,7 @@ There is one special method for LinearRelation objects.
 =item S<C<< $LR->check_at(point) >>>
 
 This returns true or false depending on if the point satisfies the relation.
-C<point> must be a Point, Vector, or ColumnVector; or simply be an
+C<point> must be a MathObject Point, Vector, or ColumnVector; or simply be an
 array reference. The number of entries in C<point> must match the number of
 variables in the context.
 
