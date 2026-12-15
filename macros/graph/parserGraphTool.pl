@@ -550,9 +550,12 @@ A css class that will be added to the containing div. The default value is
 'graphtool-solution-container'. Note that this default class is provided in the graphtool.css file.
 A custom class may also be used, and injected into the header via HEADER_TEXT. It is recommended
 that this class be prefixed with the graph tool answer name to avoid possible conflict with other
-problems. This may be obtained with C<< $gt->ANS_NAME >>. This class must set the width and height
-of the div.graphtool-graph contained within, or the div.graphtool-number-line contained within if
-numberLine is set. Note that this option is only used in HTML output.
+problems. This may be obtained with C<< $gt->ANS_NAME >> after the graph tool has been inserted into
+the problem. Do not call C<ANS_NAME> before that for a graph tool that is in a C<MultiAnswer>, or at
+all for a graph tool that is not used as an answer, since it reserves an answer name that will not
+be used. Use another prefix that is unique to the problem in those cases. This class must set the
+width and height of the div.graphtool-graph contained within, or the div.graphtool-number-line
+contained within if numberLine is set. Note that this option is only used in HTML output.
 
 =item C<ariaDescription>
 

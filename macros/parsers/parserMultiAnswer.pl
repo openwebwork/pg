@@ -151,6 +151,8 @@ sub single_cmp {
 		),
 		non_tex_preview => $self->{non_tex_preview},
 		type            => "MultiAnswer",
+		# The string form of an entry whose preview is not TeX is not what the student entered from their perspective.
+		$self->{non_tex_preview} ? (feedback_options => sub { $_[1]{showEntered} = 0 }) : (),
 		@_,
 	);
 	$ans->install_evaluator(sub { my $ans = shift; (shift)->single_check($ans) }, $self);
@@ -248,8 +250,8 @@ sub separate_previews {
 	return join(
 		'',
 		map {
-			my $isTeX = !$self->{cmp}[$_]{rh_ans}{non_tex_preview};
-			main::tag('div', $mathJax && $isTeX ? "\\($previews[$_]\\)" : $previews[$_])
+			main::tag('div',
+				$mathJax && !$self->{cmp}[$_]{rh_ans}{non_tex_preview} ? "\\($previews[$_]\\)" : $previews[$_])
 		} 0 .. $#previews
 	);
 }
