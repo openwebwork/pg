@@ -13,7 +13,7 @@ test-pg-problems.pl [options] file(s)
                            from the command line arguments. (default: '')
     -r|--recursive         If a directory is given, then this could run all file recursively 
                            in subdirectories. (default: false)
-    -v|--verbose           Increase the verbosity of the output.  (Default: false)
+    -v|--verbose           Print per-problem progress and other information.  (Default: false)
     -f|--format            Format that the tests will return in (TEXT, YAML or JSON).  (Default: TEXT)
     -o|--output-file       Filename to write output to. If not provided output will
                            be printed to STDOUT.
@@ -86,6 +86,7 @@ BEGIN {
 
 use WeBWorK::PG;
 use WeBWorK::PG::Localize;
+use PGrandom;
 use WeBWorK::PG::ProblemParser;
 
 GetOptions(
@@ -146,22 +147,23 @@ my @seeds;
 my @problem_results;
 
 for my $filename (@pg_problems) {
-	say "Testing problem: $filename" if $verbose;
+	say "Testing problem: $filename\n" if $verbose;
 
 	my $pg_problem =
 		WeBWorK::PG::ProblemParser->new(pg_root => $pg_root, path => $filename, library_root => $library_root);
-	my $pg = WeBWorK::PG->new(r_source => \$pg_problem->{problem_source});
 
 	my $test_result = { path => "$filename" };
 
 	my @test_runs = ();
 	# If testing is placed in the file, then test against each entry:
 	if ($pg_problem->{metadata}{testing} && !$randomize && !@seeds) {
-		say "Using testing data defined within the problem." if $verbose;
+		my $pg = WeBWorK::PG->new(r_source => \$pg_problem->{problem_source});
+		say "Using testing data defined within the problem.\n" if $verbose;
 
 		my @all_answer_labels;
 		push(@all_answer_labels, @{ $pg->{pgcore}{PG_ANSWERS_HASH}{$_}{response}{response_order} })
 			for (keys %{ $pg->{pgcore}{PG_ANSWERS_HASH} });
+		$pg->free;
 
 		for my $test (@{ $pg_problem->{metadata}{testing} }) {
 			my $correct_answers = {};
@@ -169,7 +171,7 @@ for my $filename (@pg_problems) {
 			push(@test_runs, runSingleTest($pg_problem, $test->{seed}, $correct_answers));
 		}
 	} else {    # If not, run some number of random seeds and return the results.
-		say "Testing using random seeds." if $verbose;
+		say "Testing using random seeds.\n" if $verbose;
 		my $pg_random = PGrandom->new();
 		$num_seeds = scalar(@seeds) if @seeds;
 
@@ -247,6 +249,7 @@ sub runSingleTest($pg_problem, $seed, $correct_answers = undef) {
 	};
 	$result->{warnings} = $pg->{warnings} if $pg->{warnings};
 	$result->{errors}   = $pg->{errors}   if $pg->{errors};
+	$pg->free;
 	return $result;
 }
 
