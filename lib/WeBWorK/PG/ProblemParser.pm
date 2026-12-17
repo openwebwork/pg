@@ -261,12 +261,12 @@ sub extractAllCorrectAnswers ($self, $seed) {
 	my $correct_answers_hash = {};
 	for my $key (@answer_keys) {
 		my $correct_answers;
-		my $answer_type = $pg->{pgcore}{PG_ANSWERS_HASH}{$key}{ans_eval}{rh_ans}{type};
+		my $answer      = $pg->{pgcore}{PG_ANSWERS_HASH}{$key}{ans_eval}{rh_ans};
+		my $answer_type = $answer->{type};
 		# print dumper $answer_type;
 
 		if ($answer_type =~ /^Value\s*\(([\w\-]+)\)/) {
-			$correct_answers =
-				extractCorrectAnswer($key, $pg->{pgcore}{PG_ANSWERS_HASH}{$key}{ans_eval}{rh_ans}{correct_value});
+			$correct_answers = extractCorrectAnswer($key, $answer->{correct_value}, $answer->{correct_ans});
 		} elsif ($answer_type =~ /MultiAnswer\((\d+)\)/) {
 			$correct_answers = extractCorrectMultiAnswer($pg->{pgcore}{PG_ANSWERS_HASH}{$key}{ans_eval}, $1);
 		} elsif ($answer_type eq 'RadioMultiAnswer') {
@@ -283,7 +283,7 @@ sub extractAllCorrectAnswers ($self, $seed) {
 # This takes a MathObject (except for MultiAnswer and RadioMultiAnswer)
 # and returns the correct value.
 
-sub extractCorrectAnswer($ans_name, $obj) {
+sub extractCorrectAnswer($ans_name, $obj, $preformatted_correct_answer = undef) {
 	if (grep { ref($obj) =~ /(?:^|::)$_$/ } qw(parserRadioButtons)) {
 		return { $ans_name => $obj->{data}[0] };
 	} elsif (ref($obj) eq 'Value::Real') {
@@ -301,14 +301,15 @@ sub extractCorrectAnswer($ans_name, $obj) {
 		ParametricLine)
 		)
 	{
-		# Note: for most types of MathObjects, the string method will returns the
-		# correct answer, however for some this is not define (explore more which ones).
-		my $str_output;
-		try {
-			$str_output = $obj->can('string') ? $obj->string : $obj->{string};
-		} catch ($e) {
-			warn $e;
-		};
+		# Use the string computed inside PG's safe compartment when available.
+		my $str_output = $preformatted_correct_answer;
+		unless (defined $str_output) {
+			try {
+				$str_output = $obj->can('string') ? $obj->string : $obj->{string};
+			} catch ($e) {
+				warn $e;
+			};
+		}
 		return { $ans_name => $str_output };
 	} elsif (ref($obj) =~ /Vector/) {
 		return $obj->{ColumnVector} ? extractCorrectMatrix($obj) : { $ans_name => $obj->string };
