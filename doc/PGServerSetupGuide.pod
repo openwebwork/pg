@@ -1,0 +1,895 @@
+=encoding utf8
+
+=head1 NAME
+
+PGServerSetupGuide - Serve PG problems with pg-server behind Apache or nginx, step by step
+
+=head1 OVERVIEW
+
+This guide sets up C<pg-server>, the PG problem server that ships with pg. It
+runs behind a web server, Apache or nginx, and renders Open Problem Library (OPL) problems for web
+pages, without webwork2. At the end you have a test page at
+C<https://www.example.edu/pg-test/> that renders one OPL problem, so you can
+confirm that pg-server works. pg-server also serves several output formats and
+checks submitted answers; the test page only renders, and nothing is ever
+recorded. The full interface is documented in L<WeBWorK::PG::Server>.
+
+The pieces:
+
+=over
+
+=item *
+
+B<The web server> (Apache or nginx) serves the test page, and forwards every URL under C</pg/> to
+pg-server.
+
+=item *
+
+B<pg-server> listens only on C<127.0.0.1:3010>. It accepts render requests that
+name a I<collection> (a directory of problems on the server) and a problem
+path. Problem source never comes from the browser.
+
+=item *
+
+B<pg> lives in F</opt/webwork/pg>, and the B<OPL> in
+F</opt/webwork/libraries/webwork-open-problem-library>. These are the locations
+pg expects by default, so little configuration is needed.
+
+=item *
+
+B<The test page> is a static HTML file. Its javascript sends a render request
+from the browser. Requests without the server secret are I<public requests>:
+they may only use collections marked public, from the sites listed for them, at
+a limited rate.
+
+=back
+
+How a request travels:
+
+    Visitor's browser
+      |
+      v
+    Web server (Apache or nginx), www.example.edu
+      /pg-test/  the test page, a static file in /var/www/html
+      /pg/       render and pg_files requests, forwarded with /pg removed
+      |
+      v
+    pg-server, 127.0.0.1:3010, user pgserver (renders each problem in a fork)
+      |
+      v
+    Read from disk: pg in /opt/webwork/pg,
+    the OPL in /opt/webwork/libraries/webwork-open-problem-library
+
+Only the web server can reach pg-server, and pg-server only reads problems from
+collections on its own disk.
+
+Assumptions:
+
+=over
+
+=item *
+
+A Debian or Ubuntu server with Apache 2.4 or nginx already serving
+C<https://www.example.edu>. Notes for RHEL-family systems are given where
+commands differ.
+
+=item *
+
+You have root access (commands are shown with C<sudo>).
+
+=item *
+
+Replace C<www.example.edu> everywhere with your site's host name.
+
+=back
+
+=head1 STEP 1: INSTALL THE PREREQUISITES
+
+pg needs Perl 5.20 or later with a set of CPAN modules, git, and Node.js to
+build its javascript and css. pg-server needs no database, and no TeX unless
+problems draw TeX-based images.
+
+=over
+
+=item 1.
+
+Install git, Node.js, and the Perl modules pg uses:
+
+    sudo apt update
+    sudo apt install git nodejs npm cpanminus \
+        libmojolicious-perl libyaml-libyaml-perl libgd-perl libdbi-perl \
+        libclass-accessor-perl libhtml-parser-perl liblocale-maketext-lexicon-perl \
+        libtie-ixhash-perl libtypes-serialiser-perl libuuid-tiny-perl libarchive-zip-perl
+
+C<libarchive-zip-perl> is only needed for the C<tex> format. Without it,
+pg-server starts and returns an error for C<tex> requests.
+
+On RHEL-family systems, install C<git>, C<nodejs>, C<perl> and
+C<perl-App-cpanminus> with C<dnf>, and let C<cpanm> install the modules in step
+2.
+
+=item 2.
+
+Create a system user for pg-server. It owns nothing but pg's temporary
+directory, and only needs to read pg and the OPL:
+
+    sudo useradd --system --home-dir /opt/webwork --shell /usr/sbin/nologin pgserver
+
+=back
+
+=head1 STEP 2: INSTALL PG IN /opt/webwork/pg
+
+pg goes in F</opt/webwork/pg>, owned by root and readable by everyone. Only its
+temporary directory is writable by pg-server.
+
+=over
+
+=item 1.
+
+Clone pg:
+
+    sudo mkdir -p /opt/webwork
+    sudo git clone https://github.com/openwebwork/pg.git /opt/webwork/pg
+    cd /opt/webwork/pg
+
+=item 2.
+
+Install any Perl modules that the system packages did not cover. On
+RHEL-family systems this installs all of them:
+
+    sudo cpanm --installdeps --notest .
+
+=item 3.
+
+Build pg's javascript and css. This also writes F<htdocs/static-assets.json>,
+which pg-server uses to find the minified files:
+
+    cd /opt/webwork/pg/htdocs
+    sudo npm ci
+
+=item 4.
+
+Create the temporary directory, where pg writes generated images and links to
+the files problems use:
+
+    sudo mkdir -p /opt/webwork/pg/htdocs/tmp
+    sudo chown pgserver:pgserver /opt/webwork/pg/htdocs/tmp
+
+=back
+
+=head1 STEP 3: INSTALL THE OPEN PROBLEM LIBRARY
+
+The OPL goes in F</opt/webwork/libraries/webwork-open-problem-library>. pg
+looks for its F<OpenProblemLibrary> and F<Contrib> directories there by default,
+and pg-server offers them as the collections C<opl> and C<contrib> without
+further configuration. The files take about 1.6 GB; a full clone with its
+history takes about 2.7 GB.
+
+    sudo mkdir -p /opt/webwork/libraries
+    sudo git clone --depth 1 https://github.com/openwebwork/webwork-open-problem-library.git \
+        /opt/webwork/libraries/webwork-open-problem-library
+
+Check that the test problem used below is there:
+
+    ls /opt/webwork/libraries/webwork-open-problem-library/OpenProblemLibrary/Rochester/setLinearAlgebra7AreaVolume/ur_la_7_4.pg
+
+If you put pg or the OPL anywhere else, copy
+F</opt/webwork/pg/conf/pg_config.dist.yml> to F<pg_config.yml> in the same
+directory, and set the C<OPL> and C<Contrib> settings there. (The directory
+problems may read from is a separate pg-server setting, C<permitted_read_dir>,
+covered in step 4.)
+
+=head1 STEP 4: CONFIGURE PG-SERVER
+
+pg-server reads F</opt/webwork/pg/conf/pg_server.dist.yml>, then your overrides
+in F</opt/webwork/pg/conf/pg_server.yml>. Leave the dist file alone, so that
+updates to pg do not conflict with your settings. Its comments document every
+setting.
+
+=over
+
+=item 1.
+
+Generate a secret. Requests that carry it are I<trusted>: they may use every
+collection with any options. The test page does not use it, but pg-server will
+not start without one.
+
+    openssl rand -hex 32
+
+=item 2.
+
+Create F</opt/webwork/pg/conf/pg_server.yml> with this content, putting the
+secret from step 1 on the first line:
+
+    secret: 'paste the 64 character secret here'
+
+    # The web server forwards /pg/ to pg-server, so the URLs pg-server puts in its
+    # responses (javascript, css, images) start with /pg.
+    public_url: /pg
+
+    collections:
+      # The OPL, for public requests from the test page.
+      opl-demo:
+        directory: $OPL_dir
+        public: 1
+        origins:
+          - https://www.example.edu
+        allow:
+          showHints: 1
+          showSolutions: 1
+          showCorrectAnswers: 1
+
+What the collection settings do:
+
+=over
+
+=item *
+
+C<directory: $OPL_dir> is the OPL's F<OpenProblemLibrary> directory, from pg's
+configuration.
+
+=item *
+
+C<public: 1> lets requests without the secret use the collection. The default
+C<opl> and C<contrib> collections stay trusted-only.
+
+=item *
+
+C<origins> lists the sites whose pages may send requests. Browsers send an
+C<Origin> header with these requests, and pg-server refuses any other site. Use
+the exact scheme and host of your site, with no trailing slash.
+
+=item *
+
+C<allow> caps the options public requests may ask for. C<showCorrectAnswers: 1>
+is needed for the correct-answers-only action and the C<ptx> format, because
+both reveal the correct answers.
+
+=back
+
+=item 3.
+
+Protect the file, since it holds the secret. The C<pgserver> user must still be
+able to read it, so make it the group:
+
+    sudo chown root:pgserver /opt/webwork/pg/conf/pg_server.yml
+    sudo chmod 640 /opt/webwork/pg/conf/pg_server.yml
+
+=item 4.
+
+Check the configuration. This loads it and lists pg-server's routes, or prints
+what is wrong:
+
+    sudo -u pgserver /opt/webwork/pg/bin/pg-server routes
+
+The output lists C</render> (OPTIONS and POST), C</pg_files/tmp/*file> and
+C</pg_files/*file>.
+
+=back
+
+The dist file's other defaults suit this setup: pg-server accepts connections
+only from C<127.0.0.1> and C<::1> (the web server), allows 60 public requests a
+minute from each visitor, and gives each problem 60 seconds to render.
+
+=head2 What problems may read, and why the secret is safe here
+
+A problem is PG code that runs on the server as the C<pgserver> user. pg-server
+lets a problem read files only inside C<permitted_read_dir>, which defaults to
+F</opt/webwork/libraries> (the problem libraries). Every collection directory
+must be inside it. Keep it as narrow as possible: anything readable there, that
+C<pgserver> can read, a problem could show to a visitor.
+
+Because the default does not include F</opt/webwork/pg/conf>, problem code
+cannot read F<pg_server.yml>, so the secret is safe in it. If you ever set
+C<permitted_read_dir> to a directory that contains the configuration file, set
+the secret with the C<PG_SERVER_SECRET> environment variable instead (for
+example a systemd C<EnvironmentFile> that only root can read); it takes
+precedence over the file, and problem code cannot see the environment.
+pg-server logs a warning at startup if it finds the secret in a readable file.
+
+This C<permitted_read_dir> is a pg-server setting, separate from the one in
+F<pg_config.yml>, so it does not affect a webwork2 installation on the same
+host.
+
+=head2 Running alongside webwork2
+
+webwork2 keeps its own configuration under F</opt/webwork/webwork2/conf>,
+including the database password and the signing keys in
+F<webwork2.mojolicious.yml>. Those files are inside F</opt/webwork>. If you set
+pg-server's C<permitted_read_dir> to F</opt/webwork> (or anything that contains
+that F<conf> directory), and you serve a public collection whose problems come
+from someone you do not fully trust (for example a book cloned from another
+site), a problem could read those files and reveal them to a visitor. The
+C<origins> list does not prevent this: it restrains browsers, not a script that
+sends its own requests.
+
+The default C<permitted_read_dir> of F</opt/webwork/libraries> avoids this,
+because webwork2's F<conf> directory is not inside it. Keep it that way: put
+every collection, and anything its problems need to read, under
+F</opt/webwork/libraries>, and do not widen C<permitted_read_dir> to reach
+other applications' files. As defense in depth, you can also make webwork2's
+configuration unreadable by the C<pgserver> user (not world-readable, and owned
+by a group C<pgserver> is not in).
+
+=head1 STEP 5: RUN PG-SERVER AS A SERVICE
+
+pg-server runs under systemd as the C<pgserver> user, with Mojolicious's
+preforking server listening on C<127.0.0.1:3010>. Each render runs in a forked
+process with a time limit, so a slow or broken problem cannot stall the server.
+
+=over
+
+=item 1.
+
+Create F</etc/systemd/system/pg-server.service>:
+
+    [Unit]
+    Description=PG problem server
+    After=network.target
+
+    [Service]
+    User=pgserver
+    Group=pgserver
+    RuntimeDirectory=pg-server
+    ExecStart=/opt/webwork/pg/bin/pg-server prefork \
+        -l http://127.0.0.1:3010 -w 4 \
+        -p 127.0.0.1/32 -p ::1/128 \
+        -P /run/pg-server/pg-server.pid
+    Restart=on-failure
+
+    [Install]
+    WantedBy=multi-user.target
+
+The options:
+
+=over
+
+=item *
+
+C<-l> listens on the loopback address only, so nothing but the web server on
+this machine can reach pg-server.
+
+=item *
+
+C<-w 4> starts 4 worker processes. Each renders up to 10 problems at once
+(C<max_concurrent_renders>).
+
+=item *
+
+C<-p> trusts the C<X-Forwarded-For> header that the web server adds, but only
+from the web server's own addresses. pg-server then rate-limits each visitor's
+address, not the web server's. The limit is counted separately in each worker.
+
+=item *
+
+C<-P> keeps the process id file in a directory that systemd creates for the
+service.
+
+=back
+
+=item 2.
+
+Start the service, and start it at boot:
+
+    sudo systemctl daemon-reload
+    sudo systemctl enable --now pg-server
+    sudo systemctl status pg-server
+
+=item 3.
+
+Check that it answers. A request for a collection that is not public is
+refused, which shows pg-server is running and read its configuration:
+
+    curl -s -H 'Content-Type: application/json' \
+        -d '{"collection":"opl","sourceFilePath":"x.pg","problemSeed":1}' \
+        http://127.0.0.1:3010/render
+
+The answer is C<{"error":"This collection is not public."}>.
+
+=back
+
+Its log goes to the journal: C<sudo journalctl -u pg-server -f>. Restart the
+service after changing F<pg_server.yml> or updating pg or the OPL.
+
+=head1 STEP 6: CONFIGURE THE WEB SERVER
+
+The web server forwards every request under C</pg/> to pg-server, with the
+C</pg> prefix removed. That covers render requests (C</pg/render>) and pg's
+javascript, css and images (C</pg/pg_files/...>). The forwarded requests must
+carry the visitor's address in the C<X-Forwarded-For> header, which pg-server
+uses for rate limits, and must not carry an C<Authorization> header. Follow the
+part for your server.
+
+Never configure the web server to add the pg-server secret to these requests:
+anyone could then send trusted requests through it.
+
+=head2 Apache
+
+Apache's C<mod_proxy_http> adds the C<X-Forwarded-For> header itself.
+
+=over
+
+=item 1.
+
+Enable the proxy and headers modules:
+
+    sudo a2enmod proxy proxy_http headers
+
+On RHEL-family systems these modules are loaded by default. SELinux blocks
+Apache from opening network connections, so allow it:
+C<sudo setsebool -P httpd_can_network_connect 1>.
+
+=item 2.
+
+Add these lines inside the C<< <VirtualHost *:443> >> block for
+C<www.example.edu>. On Debian and Ubuntu that is usually in
+F</etc/apache2/sites-available/>; on RHEL-family systems, in
+F</etc/httpd/conf.d/>.
+
+    # PG problem server
+    ProxyPass        /pg/ http://127.0.0.1:3010/ timeout=75
+    ProxyPassReverse /pg/ http://127.0.0.1:3010/
+    <Location /pg/>
+        # Pages never send the pg-server secret through Apache.  This also stops
+        # the site's own logins (HTTP basic authentication) from reaching pg-server,
+        # which would refuse them.
+        RequestHeader unset Authorization
+    </Location>
+
+C<timeout=75> gives problems their full 60 seconds to render, plus a margin.
+
+=item 3.
+
+Check the configuration and reload Apache:
+
+    sudo apachectl configtest
+    sudo systemctl reload apache2      # httpd on RHEL-family systems
+
+=back
+
+=head2 nginx
+
+nginx does not add C<X-Forwarded-For> by itself. Without the
+C<proxy_set_header X-Forwarded-For> line below, every visitor shares one rate
+limit, the one for nginx's own address.
+
+=over
+
+=item 1.
+
+Add this block inside the C<server> block for C<www.example.edu>. On Debian and
+Ubuntu that is usually in F</etc/nginx/sites-available/>; on RHEL-family
+systems, in F</etc/nginx/conf.d/>.
+
+    # PG problem server
+    location /pg/ {
+        proxy_pass http://127.0.0.1:3010/;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        # Pages never send the pg-server secret through nginx.  This also stops
+        # the site's own logins (HTTP basic authentication) from reaching pg-server,
+        # which would refuse them.
+        proxy_set_header Authorization "";
+        proxy_read_timeout 75s;
+    }
+
+The slash at the end of the C<proxy_pass> URL is what removes the C</pg>
+prefix, so keep it. C<proxy_read_timeout 75s> gives problems their full 60
+seconds to render, plus a margin. On RHEL-family systems, SELinux blocks nginx
+from opening network connections too:
+C<sudo setsebool -P httpd_can_network_connect 1>.
+
+=item 2.
+
+Check the configuration and reload nginx:
+
+    sudo nginx -t
+    sudo systemctl reload nginx
+
+=back
+
+=head2 Check the forwarding
+
+With either server, check that a pg file comes through it:
+
+    curl -sI https://www.example.edu/pg/pg_files/static-assets.json
+
+The response has status 200 and C<Content-Type: application/json>.
+
+=head1 STEP 7: SERVE THE TEST PAGE
+
+The test page is one static HTML file. When you open it, its javascript sends
+one render request for a problem in the C<opl-demo> collection, in the
+C<simple> format, and shows the page pg-server returns in an iframe. That is
+all it needs in order to confirm that pg-server renders problems. pg-server's
+other formats and its answer checking are described in L<WeBWorK::PG::Server>.
+
+=over
+
+=item 1.
+
+Create the directory. Use your site's document root if it is not
+F</var/www/html>. nginx on RHEL-family systems serves F</usr/share/nginx/html>
+by default.
+
+    sudo mkdir -p /var/www/html/pg-test
+
+=item 2.
+
+Save this as F</var/www/html/pg-test/index.html>:
+
+    <!DOCTYPE html>
+    <html lang="en">
+    <head>
+    <meta charset="utf-8">
+    <title>pg-server test page</title>
+    </head>
+    <body>
+    <h1>pg-server test page</h1>
+    <p id="status">Rendering a problem from the opl-demo collection…</p>
+    <iframe id="problem" title="Rendered problem" style="width: 100%; height: 40rem; border: 1px solid #ccc;"></iframe>
+    <script>
+    	// To use this page from another site (such as GitHub Pages), set this to your server's full address.
+    	const RENDER_URL = '/pg/render';
+
+    	const status = document.getElementById('status');
+    	fetch(RENDER_URL, {
+    		method: 'POST',
+    		headers: { 'Content-Type': 'application/json' },
+    		body: JSON.stringify({
+    			collection: 'opl-demo',
+    			sourceFilePath: 'Rochester/setLinearAlgebra7AreaVolume/ur_la_7_4.pg',
+    			problemSeed: 1234,
+    			format: 'simple'
+    		})
+    	})
+    		.then(async (response) => {
+    			if (!response.ok) {
+    				const body = await response.json().catch(() => ({}));
+    				throw new Error(body.error ?? `${response.status} ${response.statusText}`);
+    			}
+    			document.getElementById('problem').srcdoc = await response.text();
+    			status.textContent = 'Rendered. If the problem appears below, PG rendering works.';
+    		})
+    		.catch((error) => (status.textContent = `Error: ${error.message}`));
+    </script>
+    </body>
+    </html>
+
+=item 3.
+
+Make it readable by the web server:
+
+    sudo chmod 644 /var/www/html/pg-test/index.html
+
+=back
+
+The test problem, F<Rochester/setLinearAlgebra7AreaVolume/ur_la_7_4.pg>, asks
+for the area of a quadrangle and includes an image, so it also confirms that
+generated files are served. To render a different problem, edit
+C<sourceFilePath> in the page to any path in the OPL's F<OpenProblemLibrary>
+directory.
+
+=head1 STEP 8: CHECK THAT IT WORKS
+
+Open C<https://www.example.edu/pg-test/>. The problem appears in the frame,
+with its picture of the quadrangle and an answer blank. That confirms that
+pg-server renders problems, serves their images, and that the web server
+forwards C</pg/> correctly.
+
+When something fails, the status line shows pg-server's error message, and
+C<sudo journalctl -u pg-server> shows pg-server's side.
+
+=head2 Troubleshooting
+
+=over
+
+=item C<This site may not use this collection.>
+
+The page's scheme and host are not in the collection's C<origins>. Copy them
+exactly from the browser's address bar, with no trailing slash, and restart
+pg-server.
+
+=item C<This collection is not public.>
+
+The collection name in the page does not match F<pg_server.yml>, or the
+collection lacks C<public: 1>.
+
+=item C<sourceFilePath is not a problem file in the collection.>
+
+The path must be relative to the OPL's F<OpenProblemLibrary> directory, without
+webwork2's F<Library/> prefix, and end in C<.pg>.
+
+=item C<Invalid Authorization header.>
+
+The site uses HTTP basic authentication, and the browser sends its login to
+pg-server. Add the line from step 6 that removes the C<Authorization> header.
+
+=item Apache answers C<503 Service Unavailable>, or nginx answers C<502 Bad Gateway>
+
+pg-server is not running (C<systemctl status pg-server>), or SELinux blocks the
+web server's connection (C<setsebool -P httpd_can_network_connect 1>).
+
+=item pg-server answers C<Forbidden>
+
+The web server connects from an address not in C<allowed_addresses>. That
+happens when it runs on a different machine.
+
+=item The problem has no styling, or its picture is missing
+
+C<public_url> is not C</pg>, C<npm ci> was not run in F<htdocs>, or
+F<htdocs/tmp> is not writable by C<pgserver>.
+
+=item C<Too many requests.  Try again later.>
+
+The rate limit, 60 public requests a minute per visitor in each worker. Raise
+C<rate_limit> in F<pg_server.yml> if real use needs more. If all visitors reach
+it together, the web server is not sending C<X-Forwarded-For>: with nginx, add
+that line from step 6.
+
+=back
+
+=head2 After the test
+
+=over
+
+=item *
+
+B<Real problems.> Point a collection at a directory of your own problems, and
+make only that public, with C<allow> set to what students may see. Remove
+C<opl-demo> when you are done testing, or keep it trusted-only.
+
+=item *
+
+B<Trusted requests.> A web application on this server can send requests
+straight to C<http://127.0.0.1:3010/render> with the header
+C<< Authorization: Bearer <secret> >>, the secret from F<pg_server.yml>. Never
+put the secret in a page, and
+never have the web server add it.
+
+=item *
+
+B<Pages on other sites>, such as a book on GitHub Pages: see the next
+section.
+
+=item *
+
+B<Updates.> Run C<git pull> in F</opt/webwork/pg> and then C<npm ci> in its
+F<htdocs>, or C<git pull> in the OPL. Then restart pg-server.
+
+=item *
+
+B<Reference.> Every request field, option and response format is documented in
+L<WeBWorK::PG::Server>: C<perldoc /opt/webwork/pg/lib/WeBWorK/PG/Server.pm>.
+
+=back
+
+=head1 PAGES ON OTHER SITES, SUCH AS GITHUB PAGES
+
+A page does not have to be on C<www.example.edu> to use pg-server. A page on
+GitHub Pages, such as a book at C<https://author.github.io/book/>, can send its
+render requests to C<https://www.example.edu/pg/render>. Steps 1 to 6 stay as
+they are: the web server still forwards C</pg/> to pg-server on the same
+machine. What changes is pg-server's configuration, where the problems come
+from, and where the page lives. Replace C<author> with the GitHub account that
+publishes the pages, and C<book> with the repository.
+
+What is different about a page on another site:
+
+=over
+
+=item *
+
+B<HTTPS.> GitHub Pages serves pages over HTTPS, and browsers block an HTTPS page
+from using a plain HTTP server. Your site needs a valid certificate for
+C<www.example.edu>, which it already has if it serves its own pages over HTTPS.
+
+=item *
+
+B<Cross-origin requests.> The page's I<origin> (its scheme and host) is
+C<https://author.github.io>, not your site's. Before the page's first render
+request, the browser asks pg-server whether that origin may send it (a CORS
+preflight request), and the page can only read responses that say it may.
+pg-server answers for the origins listed in public collections.
+
+=item *
+
+B<Problem files.> Problem source never comes from the browser, so every problem
+a page uses must be on your server, in a collection. The OPL is already there.
+A book's own problems have to be copied there and kept up to date.
+
+=back
+
+=head2 Configure pg-server for the other site
+
+=over
+
+=item 1.
+
+In F</opt/webwork/pg/conf/pg_server.yml>, set C<public_url> to the full URL, and add
+the site's origin to the collection:
+
+    # Pages on other sites load pg's javascript, css and images from this
+    # server, so these URLs must include its host name.
+    public_url: https://www.example.edu/pg
+
+    collections:
+      opl-demo:
+        directory: $OPL_dir
+        public: 1
+        origins:
+          - https://www.example.edu
+          - https://author.github.io
+        allow:
+          showHints: 1
+          showSolutions: 1
+          showCorrectAnswers: 1
+
+Notes:
+
+=over
+
+=item *
+
+The full C<public_url> works for pages on your own site too.
+
+=item *
+
+An origin is only a scheme and host, with no path and no trailing slash, and
+pg-server refuses anything else. The pages of every repository of the account
+share the origin C<https://author.github.io>, so this lets all of them use the
+collection. A site with a custom domain, such as C<https://book.example.org>,
+has that as its origin instead.
+
+=item *
+
+To try a page on a local preview server, add its origin too, such as
+C<http://localhost:8000>, and remove it afterward.
+
+=item *
+
+A collection in F<pg_server.yml> replaces the collection of the same name in
+the dist file as a whole, so give all of its settings.
+
+=back
+
+=item 2.
+
+Restart pg-server:
+
+    sudo systemctl restart pg-server
+
+=item 3.
+
+Check that pg-server allows the origin:
+
+    curl -si -X OPTIONS \
+        -H 'Origin: https://author.github.io' \
+        -H 'Access-Control-Request-Method: POST' \
+        https://www.example.edu/pg/render
+
+The response is C<204 No Content> with
+C<Access-Control-Allow-Origin: https://author.github.io>. If that header is
+missing, the origin in F<pg_server.yml> does not match.
+
+=back
+
+Do not add CORS headers in the web server, such as Apache's
+C<Header set Access-Control-Allow-Origin> or nginx's
+C<add_header Access-Control-Allow-Origin>. pg-server sends them, and a second
+copy makes browsers refuse the response.
+
+=head2 Put the site's problems on the server
+
+A site that only uses OPL problems can skip this. For a book with its own
+problems:
+
+=over
+
+=item 1.
+
+Clone the repository that holds them. It must go inside
+C<permitted_read_dir> (F</opt/webwork/libraries> by default), or problems
+cannot read their own images and data files:
+
+    sudo mkdir -p /opt/webwork/libraries/books
+    sudo git clone --depth 1 https://github.com/author/book.git /opt/webwork/libraries/books/book
+
+=item 2.
+
+Add a collection for the directory that holds the F<.pg> files, for example
+F<problems> in the repository, to F</opt/webwork/pg/conf/pg_server.yml>:
+
+    collections:
+      book:
+        directory: /opt/webwork/libraries/books/book/problems
+        public: 1
+        origins:
+          - https://author.github.io
+        allow:
+          showHints: 1
+          showSolutions: 1
+          showCorrectAnswers: 1
+
+Restart pg-server. Pages then request C<"collection": "book"> with each
+C<sourceFilePath> relative to that directory.
+
+=item 3.
+
+Keep the copy up to date. pg-server reads each problem file when it renders
+it, so updates take effect without a restart. To pull every 15 minutes, create
+F</etc/cron.d/pg-books> with:
+
+    */15 * * * * root git -C /opt/webwork/libraries/books/book pull --ff-only --quiet
+
+=back
+
+The problems are PG code that runs on your server, with the same access as OPL
+problems: they can read files inside C<permitted_read_dir> that pg-server can
+read. Only add repositories whose authors you trust: anyone who can push to the
+repository can change what runs, and (see "Running alongside webwork2" in step
+4) must not be able to reach secrets on the host.
+
+=head2 Serve the test page from GitHub Pages
+
+=over
+
+=item 1.
+
+Create a public repository on GitHub, for example C<pg-test>, and add the test
+page from step 7 to it as F<index.html>. Change one line, so that the page sends
+its requests to your server:
+
+    const RENDER_URL = 'https://www.example.edu/pg/render';
+
+=item 2.
+
+In the repository's B<Settings>, under B<Pages>, set B<Source> to B<Deploy
+from a branch>, and choose the branch (such as C<main>) and the folder
+C</ (root)>.
+
+=item 3.
+
+After a minute or two, open C<https://author.github.io/pg-test/>; the problem
+appears, as in step 8.
+
+=back
+
+=head2 Troubleshooting pages on other sites
+
+The browser's developer console (under its Web Developer or Developer Tools
+menu) shows why it refused a response.
+
+=over
+
+=item The status line says C<Failed to fetch> (C<NetworkError> in Firefox)
+
+The browser refused the response, or could not reach your server. The console
+says which. If it reports no C<Access-Control-Allow-Origin> header, the page's
+origin is not in any public collection's C<origins>: check it with the C<curl>
+command above, and restart pg-server after changing F<pg_server.yml>.
+
+=item The console reports multiple values for C<Access-Control-Allow-Origin>
+
+The web server adds CORS headers of its own. Remove them.
+
+=item The console reports blocked mixed content
+
+C<RENDER_URL> or C<public_url> starts with C<http:>. Both must use C<https:>.
+
+=item The problem appears, but has no styling or no picture
+
+C<public_url> is still C</pg>. Set it to the full URL and restart pg-server.
+
+=item C<sourceFilePath is not a problem file in the collection.>
+
+The book's copy on the server is out of date, or the path is not relative to
+the collection's directory.
+
+=back
+
+Note that the C<origins> check is a rule browsers follow. Any other program can
+send requests with any C<Origin> header, so a public collection is open to
+everyone, within the rate limit and the options in C<allow>. Do not make a
+collection public if its problems or answers must stay private.
+
+=cut

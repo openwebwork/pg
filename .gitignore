@@ -3,6 +3,7 @@
 *.bak
 
 conf/pg_config.yml
+conf/pg_server.yml
 cover_db/
 
 htdocs/node_modules
