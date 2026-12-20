@@ -1,0 +1,11 @@
+DOCUMENT();
+
+loadMacros('PGstandard.pl', 'PGML.pl');
+
+warn "Test warning\n";
+
+BEGIN_PGML
+A problem with a warning.
+END_PGML
+
+ENDDOCUMENT();

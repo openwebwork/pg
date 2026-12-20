@@ -1,0 +1,119 @@
+# Configuration for the PG problem server (bin/pg-server).
+
+# Do not edit pg_server.dist.yml directly.  Copy it to pg_server.yml and make changes there.  Values in pg_server.yml
+# override the values in this file.  A different file can be used by setting the PG_SERVER_CONFIG environment variable.
+# See the documentation in lib/WeBWorK/PG/Server.pm for how requests work and how to deploy the server.
+
+# The shared secret.  A request that sends it in the header
+#     Authorization: Bearer <secret>
+# is trusted: it may use any collection, and its options are used as given.  Only give it to a web application that
+# builds render requests itself.  Never put it in a page, and never have a proxy add it to requests that a browser
+# builds.  It must be at least 32 characters long, and the server refuses to start without one.  It can also be set with
+# the PG_SERVER_SECRET environment variable, which takes precedence over this value.  It also signs persistent problem
+# data that round trips through the browser, so changing it invalidates any such data in pages that are open.
+# Keeping the secret here is safe as long as permitted_read_dir (below) does not include this file, which the default
+# does not.  If you widen permitted_read_dir to include conf/, problem code could read this file, so set the secret
+# with PG_SERVER_SECRET instead (for example with a systemd EnvironmentFile that only root can read).
+secret: ''
+
+# Addresses that may connect to the server at all.  This is the address of the connection itself, which is the proxy
+# if there is one.  When the server is behind a proxy on the same host, keep the default.  When browsers connect to the
+# server directly (a server hosted for collections elsewhere), set this to an empty list, which allows any address.
+allowed_addresses:
+  - 127.0.0.1
+  - '::1'
+
+# The only directory that problem code may read files from (its own images and data files, and anything a problem
+# chooses to read).  It must contain every collection directory below.  Keep it as narrow as possible: a problem is
+# code that runs on this server, so anything readable here, readable by the server's user, can be shown to a visitor.
+# The default holds only the problem libraries.  A broader directory is dangerous -- in particular /opt/webwork would
+# expose a co-hosted webwork2's configuration files (database password, signing keys).  pg-server uses this value in
+# place of the permitted_read_dir in pg_config.yml, so webwork2 on the same host is unaffected.
+permitted_read_dir: /opt/webwork/libraries
+
+# The URL at which browsers reach this server, used for the URLs of the javascript, css, and image files that problems
+# use.  Leave this empty if the server is reached at the root of the site (paths like /pg_files/...).  Use a path such
+# as /pg if a proxy on the site forwards /pg/... to this server.  Use a full URL such as https://pg.example.org if
+# browsers on other sites reach this server directly.  A collection can override this.
+public_url: ''
+
+# The collections of problems.  A collection is a directory of problems on this server, with settings that say who may
+# use it and what they may ask for.  A render request names a collection and a problem path relative to its directory.
+# Directories must be inside permitted_read_dir (above), or files the problems use (images, data files) cannot be
+# read.
+#
+# The defaults are the OpenProblemLibrary and Contrib directories of the Open Problem Library, at the locations set in
+# pg_config.yml ($OPL_dir and $Contrib_dir).  They are for trusted requests only, and are optional: a collection with
+# "optional: 1" whose directory does not exist is skipped, where any other collection would stop the server from
+# starting.  Collections in pg_server.yml are added to these, and a collection there with the same name changes the
+# settings given here.  Remove a default collection by setting it to null in pg_server.yml:
+#
+# collections:
+#   contrib: ~
+#
+# Here is an example of a collection for a site whose pages send public requests from the browser:
+#
+# collections:
+#   calculus:
+#     directory: /srv/pg-problems/calculus
+#     # Allow requests without the secret.
+#     public: 1
+#     # The sites whose pages may use this collection from a browser.  List the site even when a proxy on the site
+#     # forwards requests here, since browsers send an Origin header with these requests too.  Use '*' for any site.
+#     # This is not authentication: it only restricts what browsers will do.
+#     origins:
+#       - https://author.github.io
+#     # The most that public requests may ask for.  Requests asking for more get this.  showCorrectAnswers is 0, 1, or
+#     # 2, and when it is 0 the correctAnswersOnly action and the ptx format are refused.  Each is 0 if not given.
+#     allow:
+#       showHints: 1
+#       showSolutions: 1
+#       forceScaffoldsOpen: 0
+#       showCorrectAnswers: 1
+#     # Include problem errors and warnings in responses to public requests, and show them in the pages of the simple
+#     # and json formats.  Useful while writing problems.
+#     show_errors: 0
+#     # Overrides the public_url above for this collection.
+#     #public_url: https://pg.example.org
+collections:
+  opl:
+    directory: $OPL_dir
+    optional: 1
+  contrib:
+    directory: $Contrib_dir
+    optional: 1
+
+# Additional directories to search for macro files, after those in the macrosPath set in pg_config.yml.
+extra_macros_path: []
+
+# The maximum time in seconds to work on one problem.
+timeout: 60
+
+# The maximum number of problems that one server worker process will render at the same time.  Requests beyond this get
+# a 503 response.
+max_concurrent_renders: 10
+
+# The most public requests that one client address may make in the given number of seconds.  Requests beyond this get a
+# 429 response.  The count is kept separately by each worker process.  Behind a proxy, start the server with reverse
+# proxy support (the --proxy option of the daemon and prefork commands, or the proxy setting of hypnotoad) so that
+# this counts the browser's address and not the proxy's.  Set requests to 0 for no limit.
+rate_limit:
+  requests: 60
+  seconds: 60
+
+# The maximum size in bytes of a request.
+max_request_size: 1048576
+
+# The maximum number of form fields accepted in a render request.
+max_inputs: 500
+
+# Third party assets that pages need.  PG expects the page to load Bootstrap and jQuery, and MathJax for the MathJax
+# display mode.  The simple and json formats load these, and the raw format lists them.  Change these to local copies
+# if the pages must not load files from a CDN.
+page:
+  css:
+    - https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/css/bootstrap.min.css
+  js:
+    - https://cdn.jsdelivr.net/npm/jquery@3.7.1/dist/jquery.min.js
+    - https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/js/bootstrap.bundle.min.js
+  mathjax: https://cdn.jsdelivr.net/npm/mathjax@4/tex-chtml.js

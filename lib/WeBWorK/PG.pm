@@ -40,7 +40,9 @@ sub new_helper ($invocant, %options) {
 	my $class = ref($invocant) || $invocant;
 
 	my $pg_envir = WeBWorK::PG::Environment->new($options{courseName});
-	$pg_envir->{directories}{html_temp} = $options{tempDirectory} =~ s!/*$!!r if $options{tempDirectory};
+	$pg_envir->{directories}{html_temp}          = $options{tempDirectory}    =~ s!/*$!!r if $options{tempDirectory};
+	$pg_envir->{directories}{permitted_read_dir} = $options{permittedReadDir} =~ s!/*$!!r
+		if $options{permittedReadDir};
 	$WeBWorK::PG::IO::pg_envir = $pg_envir;
 
 	# Make sure these are defined.
@@ -353,6 +355,13 @@ absolute path, or a path relative to the given templateDirectory.
 Either a readable location containing the problem file and all static assets for
 the problem, or the empty string.  WARNING:  If this is the empty string then
 any static assets for the problem may not be found.
+
+=item permittedReadDir (string, default: taken from the pg environment)
+
+If set, the directory that problem code may read files from, overriding the
+C<permitted_read_dir> of the pg environment (C<conf/pg_config.yml>).  Problem
+code runs with the privileges of the caller, so set this to the narrowest
+directory that holds the problems and their assets.
 
 =item problemSeed (number, default: 1234)
 
