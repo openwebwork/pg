@@ -264,7 +264,8 @@ our @ISA = qw(PGcore);
 our $scaffold;    # the active scaffold (set by Scaffold() below)
 our $isInstructor = $envir{isInstructor};
 
-my $PG_ANSWERS_HASH = $main::PG->{PG_ANSWERS_HASH};    # where PG stores answer evaluators
+my $PG_ANSWERS_HASH  = $main::PG->{PG_ANSWERS_HASH};     # where PG stores answer evaluators
+my $PG_ANSWERS_ORDER = $main::PG->{PG_ANSWERS_ORDER};    # the order PG stored those evaluators
 
 #
 #  Create a new Scaffold object
@@ -383,7 +384,7 @@ sub DISPLAY_PGML_SECTION {
 sub assigned_answers {
 	my $self    = shift;
 	my @answers = ();
-	foreach my $name (keys %{$PG_ANSWERS_HASH}) {
+	foreach my $name (@{$PG_ANSWERS_ORDER}) {
 		push(@answers, $PG_ANSWERS_HASH->{$name}->ans_eval ? 1 : 0);
 	}
 	return @answers;
@@ -397,7 +398,7 @@ sub new_answers {
 	my @assigned = @_;      # 0 if previously unassigned, 1 if assigned
 	my @answers  = ();
 	my $i        = 0;
-	foreach my $name (keys %{$PG_ANSWERS_HASH}) {
+	foreach my $name (@{$PG_ANSWERS_ORDER}) {
 		push(@answers, $name) if $PG_ANSWERS_HASH->{$name}->ans_eval && !$assigned[$i];
 		$i++;
 	}
@@ -555,10 +556,10 @@ sub HIDE_OTHER_RESULTS {
 	#
 	my %row;
 	my $i = 2;
-	foreach my $name (keys %{$PG_ANSWERS_HASH}) { $row{$name} = $i; $i++ };    # record the rows for all answers
-																			   #
-																			   #  Mark which sections to show
-																			   #
+	foreach my $name (@{$PG_ANSWERS_ORDER}) { $row{$name} = $i; $i++ };    # record the rows for all answers
+																		   #
+																		   #  Mark which sections to show
+																		   #
 	my %show;
 	map { $show{$_} = 1 } @_;
 	#

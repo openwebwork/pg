@@ -917,7 +917,7 @@ sub ENDDOCUMENT {
 	# Insert MathQuill responses if MathQuill is enabled.  Add responses to each answer's response group that store the
 	# latex form of the students' answers and add corresponding hidden input boxes to the page.
 	if ($envir{useMathQuill} && $main::displayMode =~ /HTML/i) {
-		for my $answerLabel (keys %{ $PG->{PG_ANSWERS_HASH} }) {
+		for my $answerLabel (@{ $PG->{PG_ANSWERS_ORDER} }) {
 			my $answerGroup = $PG->{PG_ANSWERS_HASH}{$answerLabel};
 			my $mq_opts     = $answerGroup->{ans_eval}{rh_ans}{mathQuillOpts} // {};
 
@@ -1006,7 +1006,7 @@ sub ENDDOCUMENT {
 			my $numManuallyGraded = 0;
 			my $needsGrading      = $rh_envir->{needs_grading};
 
-			my @answerNames = keys %{ $PG->{PG_ANSWERS_HASH} };
+			my @answerNames = @{ $PG->{PG_ANSWERS_ORDER} };
 
 			my $showCorrectOnly =
 				$rh_envir->{showCorrectAnswers}
@@ -1472,7 +1472,7 @@ sub ENDDOCUMENT {
 	}
 
 	my (%PG_ANSWERS_HASH, @PG_ANSWER_ENTRY_ORDER);
-	for my $key (keys %{ $PG->{PG_ANSWERS_HASH} }) {
+	for my $key (@{ $PG->{PG_ANSWERS_ORDER} }) {
 		my $answergroup = $PG->{PG_ANSWERS_HASH}{$key};
 
 		# EXTRA ANSWERS KLUDGE

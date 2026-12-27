@@ -17,7 +17,6 @@ use PGalias;
 use PGloadfiles;
 use AnswerHash;
 require WeBWorK::PG::IO;
-use Tie::IxHash;
 use MIME::Base64();
 use PGUtil();
 use Encode qw(encode_utf8 decode_utf8);
@@ -52,9 +51,10 @@ sub new {
 	#warn "creating a new PGcore object";
 	my %options = @_;
 	my $self    = {
-		OUTPUT_ARRAY    => [],    # holds output body text
-		HEADER_ARRAY    => [],    # holds output for the header text
-		PG_ANSWERS_HASH => {},    # holds label=>answer pairs
+		OUTPUT_ARRAY     => [],    # holds output body text
+		HEADER_ARRAY     => [],    # holds output for the header text
+		PG_ANSWERS_HASH  => {},    # holds label=>answer pairs
+		PG_ANSWERS_ORDER => [],    # records the order the labels were added to PG_ANSWERS_HASH
 
 		# Holds other data, besides answers, which persists during a session and beyond.
 		PERSISTENCE_HASH            => $envir->{PERSISTENCE_HASH} // {},    # Main data, received from DB
@@ -84,7 +84,6 @@ sub new {
 		%options,                                # allows overrides and initialization
 	};
 	bless $self, $class;
-	tie %{ $self->{PG_ANSWERS_HASH} }, "Tie::IxHash";    # creates a Hash with order
 	$self->initialize;
 	return $self;
 }
@@ -384,6 +383,9 @@ sub record_ans_name {
 	my ($self, $label, $value) = @_;
 
 	my $response_group = PGresponsegroup->new($label, $label, $value);
+
+	push(@{ $self->{PG_ANSWERS_ORDER} }, $label)
+		unless ref($self->{PG_ANSWERS_HASH}{$label}) eq 'PGanswergroup';
 
 	if (ref($self->{PG_ANSWERS_HASH}{$label}) eq 'PGanswergroup') {
 		# This should really never happen.  Should this warn if it does?

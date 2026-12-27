@@ -504,7 +504,7 @@ Specifically the following are allowed:
 
 The following are specifically not allowed:
 
-	eval, unlink, symlink, system, exec, print, require
+	eval, unlink, symlink, system, exec, print, require, tie, untie, dbmopen, dbmclose
 
 =cut
 
@@ -521,6 +521,7 @@ sub set_mask {
 	$safe_cmpt->deny(qw(entereval));
 	$safe_cmpt->deny(qw(unlink symlink system exec));
 	$safe_cmpt->deny(qw(print prtf require));
+	$safe_cmpt->deny(qw(tie untie dbmopen dbmclose));
 	return;
 }
 
