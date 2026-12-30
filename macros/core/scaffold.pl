@@ -276,8 +276,9 @@ my @scaffolds;             # array of nested scaffolds
 my $scaffold_no    = 0;    # each scaffold gets a unique number
 my $scaffold_depth = 1;    # each scaffold has a nesting depth
 
-our $PG_ANSWERS_HASH = $main::PG->{PG_ANSWERS_HASH};    # where PG stores answer evaluators
-our $PG_OUTPUT       = $main::PG->{OUTPUT_ARRAY};       # where PG stores the TEXT() output
+our $PG_ANSWERS_HASH  = $main::PG->{PG_ANSWERS_HASH};     # where PG stores answer evaluators
+our $PG_ANSWERS_ORDER = $main::PG->{PG_ANSWERS_ORDER};    # the order PG stored those evaluators
+our $PG_OUTPUT        = $main::PG->{OUTPUT_ARRAY};        # where PG stores the TEXT() output
 
 our $PREFIX = "$main::envir{QUIZ_PREFIX}Prob-$main::envir{probNum}";
 
@@ -403,8 +404,9 @@ sub is_open {
 package Section;
 
 # Shortcuts for Scaffold data
-$PG_ANSWERS_HASH = $Scaffold::PG_ANSWERS_HASH;
-$PG_OUTPUT       = $Scaffold::PG_OUTPUT;
+$PG_ANSWERS_HASH  = $Scaffold::PG_ANSWERS_HASH;
+$PG_ANSWERS_ORDER = $Scaffold::PG_ANSWERS_ORDER;
+$PG_OUTPUT        = $Scaffold::PG_OUTPUT;
 
 # Section::Begin() is used to start a section in the scaffolding,
 # passing it the name of the section and any options (e.g., can_open,
@@ -671,7 +673,7 @@ sub is_open {
 sub assigned_ans {
 	my $self = shift;
 	my @answers;
-	foreach my $name (keys %{$PG_ANSWERS_HASH}) {
+	for my $name (@{$PG_ANSWERS_ORDER}) {
 		push(@answers, $PG_ANSWERS_HASH->{$name}->ans_eval ? 1 : 0);
 	}
 	return @answers;
@@ -683,7 +685,7 @@ sub new_answers {
 	my @assigned = @{ $self->{assigned_ans} };    # 0 if previously unassigned, 1 if assigned
 	my @answers;
 	my $i = 0;
-	foreach my $name (keys %{$PG_ANSWERS_HASH}) {
+	for my $name (@{$PG_ANSWERS_ORDER}) {
 		push(@answers, $name) if $PG_ANSWERS_HASH->{$name}->ans_eval && !$assigned[$i];
 		$i++;
 	}

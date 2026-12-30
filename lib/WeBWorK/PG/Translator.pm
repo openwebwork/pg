@@ -504,7 +504,7 @@ Specifically the following are allowed:
 
 The following are specifically not allowed:
 
-	eval, unlink, symlink, system, exec, print, require
+	eval, unlink, symlink, system, exec, print, require, tie, untie, dbmopen, dbmclose
 
 =cut
 
@@ -521,6 +521,7 @@ sub set_mask {
 	$safe_cmpt->deny(qw(entereval));
 	$safe_cmpt->deny(qw(unlink symlink system exec));
 	$safe_cmpt->deny(qw(print prtf require));
+	$safe_cmpt->deny(qw(tie untie dbmopen dbmclose));
 	return;
 }
 
@@ -893,36 +894,32 @@ sub process_answers {
 
 	our ($new_rf_fun, $new_temp_ans);
 	for my $ans_name (keys %{ $PG->{PG_ANSWERS_HASH} }) {
-		my $local_debug = 0;    # Enables reporting of each $ans_name evaluator and responses.
-		$PG->debug_message("Executing answer evaluator $ans_name ") if $local_debug;
-
 		# gather answers and answer evaluator
 		local ($new_rf_fun, $new_temp_ans);
 		# This has all answer evaluators AND answer blanks (just to be sure).
-		my $answergrp   = $PG->{PG_ANSWERS_HASH}->{$ans_name};
-		my $responsegrp = $answergrp->response_obj;
+		my $answergrp   = $PG->{PG_ANSWERS_HASH}{$ans_name};
+		my $responsegrp = $answergrp->{response};
 
 		# Refactor to answer group?
-		$new_rf_fun = $answergrp->ans_eval;
-		my $ans = $responsegrp->get_response($ans_name);
+		$new_rf_fun = $answergrp->{ans_eval};
+		my $ans = $responsegrp->{responses}{$ans_name};
 		$new_temp_ans = $ans;    # Avoid undefined errors in translator
 		my $skip_evaluation = 0;
 		if (not defined($new_rf_fun)) {
-			$PG->warning_message("No answer evaluator for the question labeled: $ans_name ");
+			push(@{ $PG->{WARNING_messages} }, "No answer evaluator for the question labeled: $ans_name ");
 			$skip_evaluation = 1;
 		} elsif (not ref($new_rf_fun) =~ /AnswerEvaluator/) {
-			$PG->warning_message(
+			push(
+				@{ $PG->{WARNING_messages} },
 				"Error in Translator.pm::process_answers: Answer $ans_name:
 				                    Unrecognized evaluator type |" . ref($new_rf_fun) . "|"
 			);
 			$skip_evaluation = 1;
 		}
 		if (not defined($new_temp_ans)) {
-			$PG->warning_message("No answer blank provided for answer evaluator $ans_name ");
+			push(@{ $PG->{WARNING_messages} }, "No answer blank provided for answer evaluator $ans_name ");
 			$skip_evaluation = 1;
 		}
-		$PG->debug_message("Answers associated with $ans_name are $new_temp_ans ref=" . ref($new_temp_ans))
-			if defined $new_temp_ans and $local_debug;
 
 		# Handle check boxes and radio buttons.
 		if (ref($new_temp_ans) eq 'ARRAY') {
@@ -935,35 +932,44 @@ sub process_answers {
 		my ($rh_ans_evaluation_result, $new_rh_ans_evaluation_result);
 
 		if (ref($new_rf_fun) eq 'CODE') {
-			$PG->warning_message('CODE objects cannot be used directly as answer evaluators.  Use AnswerEvaluator');
+			push(
+				@{ $PG->{WARNING_messages} },
+				'CODE objects cannot be used directly as answer evaluators.  Use AnswerEvaluator'
+			);
 		} elsif (!$skip_evaluation) {
 			$new_rh_ans_evaluation_result =
 				$self->{safe}->reval('$new_rf_fun->evaluate($new_temp_ans, ans_label => \'' . $ans_name . '\')');
 
 			if ($@) {
-				$PG->warning_message($@);
-				$PG->debug_message(split /\n/, $fullerror) if $fullerror && $self->{envir}{view_problem_debugging_info};
+				push(@{ $PG->{WARNING_messages} }, $@);
+				push(@{ $PG->{DEBUG_messages} }, split /\n/, $fullerror)
+					if $fullerror && $self->{envir}{view_problem_debugging_info};
 			} elsif (ref($new_rh_ans_evaluation_result) =~ /AnswerHash/i) {
-				$PG->warning_message(
+				push(
+					@{ $PG->{WARNING_messages} },
 					"Evaluation error in new process: Answer $ans_name:<br/>\n",
-					$new_rh_ans_evaluation_result->error_flag(),
-					' :: ', $new_rh_ans_evaluation_result->error_message(), "<br/>\n"
+					$new_rh_ans_evaluation_result->{error_flag},
+					' :: ', $new_rh_ans_evaluation_result->{error_message}, "<br/>\n"
 					)
 					if defined $new_rh_ans_evaluation_result
 					&& ref $new_rh_ans_evaluation_result
-					&& defined $new_rh_ans_evaluation_result->error_flag();
+					&& defined $new_rh_ans_evaluation_result->{error_flag};
 			} else {
-				$PG->warning_message('The evaluated answer is not an answer hash '
+				push(
+					@{ $PG->{WARNING_messages} },
+					'The evaluated answer is not an answer hash '
 						. ($new_rh_ans_evaluation_result // '') . ': |'
-						. ref($new_rh_ans_evaluation_result)
-						. '|.');
+						. ref($new_rh_ans_evaluation_result) . '|.'
+				);
 			}
 		} else {
-			$PG->warning_message("Answer evaluator $ans_name was not executed due to errors. ", '========');
+			push(@{ $PG->{WARNING_messages} },
+				"Answer evaluator $ans_name was not executed due to errors. ", '========');
 		}
 		# End refactor to answer group?
 
-		$PG->debug_message(
+		push(
+			@{ $PG->{DEBUG_messages} },
 			"new $ans_name: $new_rf_fun -- ans:
   	          	$new_temp_ans", pretty_print($new_rh_ans_evaluation_result)
 		) if $PG->{envir}{inputs_ref}{showAnsHashInfo} && $PG->{envir}{show_answer_hash_info};

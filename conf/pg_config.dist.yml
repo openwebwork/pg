@@ -227,7 +227,6 @@ modules:
   - [PGloadfiles]
   - [PGanswergroup]
   - [PGresponsegroup]
-  - ['Tie::IxHash']
   - ['Locale::Maketext']
   - ['WeBWorK::PG::Localize']
   - ['Mojo::JSON']
