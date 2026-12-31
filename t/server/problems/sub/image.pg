@@ -1,0 +1,9 @@
+DOCUMENT();
+
+loadMacros('PGstandard.pl', 'PGML.pl');
+
+BEGIN_PGML
+[@ image('dot.png', width => 4) @]*
+END_PGML
+
+ENDDOCUMENT();

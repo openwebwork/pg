@@ -1,0 +1,17 @@
+DOCUMENT();
+
+loadMacros('PGstandard.pl', 'PGML.pl');
+
+$pi = Real('pi');
+
+BEGIN_PGML
+Enter a value for [`\pi`].
+
+[_____]{$pi}
+END_PGML
+
+BEGIN_PGML_SOLUTION
+The solution text.
+END_PGML_SOLUTION
+
+ENDDOCUMENT();

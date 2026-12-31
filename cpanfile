@@ -6,6 +6,7 @@ on runtime => sub {
 
 	requires 'DBI';
 	requires 'Digest::MD5';
+	requires 'Digest::SHA';
 	requires 'Class::Accessor';
 	requires 'Encode';
 	requires 'Encode::Encoding';
@@ -24,6 +25,9 @@ on runtime => sub {
 
 	# Needed for Rserve
 	recommends 'IO::Handle';
+
+	# Needed for the tex format of WeBWorK::PG::Server
+	recommends 'Archive::Zip';
 
 	# Needed for WeBWorK::PG::Tidy
 	recommends 'Perl::Tidy';

@@ -1,0 +1,39 @@
+#!/usr/bin/env perl
+
+=head1 NAME
+
+pg-server - Run the PG problem server
+
+=head1 SYNOPSIS
+
+    pg-server daemon -l http://127.0.0.1:3010
+    pg-server prefork -l http://127.0.0.1:3010 -w 4
+    hypnotoad pg-server
+
+=head1 DESCRIPTION
+
+Starts L<WeBWorK::PG::Server>, which renders PG problems for web pages.
+Configure it in F<conf/pg_server.yml> first (copy F<conf/pg_server.dist.yml>).
+This accepts all of the usual Mojolicious commands.  See
+L<WeBWorK::PG::Server/Deployments> for where to listen.
+
+=cut
+
+use strict;
+use warnings;
+
+use Mojo::File qw(curfile);
+
+BEGIN {
+	$ENV{PG_ROOT} //= curfile->dirname->dirname->to_string;
+
+	# WeBWorK::PG::Translator caches the Safe compartment when it is compiled if MOJO_MODE is set.  This must be set
+	# before that module is loaded.
+	$ENV{MOJO_MODE} //= 'production';
+}
+
+use lib "$ENV{PG_ROOT}/lib";
+
+use Mojolicious::Commands;
+
+Mojolicious::Commands->start_app('WeBWorK::PG::Server');

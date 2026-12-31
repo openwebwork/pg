@@ -1,0 +1,12 @@
+DOCUMENT();
+
+loadMacros('PGstandard.pl', 'PGML.pl');
+
+$count = ($PG->persistent_data('count') // 0) + 1;
+$PG->persistent_data(count => $count);
+
+BEGIN_PGML
+Render count: [$count]
+END_PGML
+
+ENDDOCUMENT();
