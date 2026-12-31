@@ -1685,16 +1685,6 @@ sub cmp_equal {
 	}
 
 	#
-	#  If all the entries are in error, don't give individual messages
-	#
-	if ($score == 0) {
-		my $i = 0;
-		while ($i <= $#errors) {
-			if ($errors[ $i++ ] =~ m/^Your .* is incorrect$/) { splice(@errors, --$i, 1) }
-		}
-	}
-
-	#
 	#  Finalize the score
 	#
 	$score = 0 if ($score != $maxscore && !$partialCredit);
@@ -1727,7 +1717,7 @@ sub cmp_list_compare {
 	my $showHints = getOption($ans, 'showHints') && !$ans->{isPreview};
 	my $error     = $context->{error};
 	my $score     = 0;
-	my @errors;
+	my (@errors, @hints);
 	my $i = 0;
 
 	#
@@ -1807,9 +1797,15 @@ ENTRY: foreach my $entry (@student) {
 				push(@errors, $message);
 			}
 		} elsif ($showHints && $m > 1) {
+			push(@hints,  scalar(@errors));
 			push(@errors, "Your$nth $value is incorrect");
 		}
 	}
+
+	#
+	#  If all the entries are in error, don't give individual messages
+	#
+	if ($score == 0) { splice(@errors, $_, 1) for reverse @hints }
 
 	#
 	#  Return the score and errors
